@@ -8,7 +8,7 @@
 
 - 认证用仓库 secrets：`LONGBRIDGE_APP_KEY`、`LONGBRIDGE_APP_SECRET`、`LONGBRIDGE_ACCESS_TOKEN`。Access Token 过期时 「Check credentials」 这一步会报错，在本机重新运行 `gh secret set LONGBRIDGE_ACCESS_TOKEN -R jcflyco/earnings-calendar` 就行。
 - 手动触发：`gh workflow run refresh.yml -R jcflyco/earnings-calendar`。前移 `START_DATE` 后事件数会正常减少，这时加 `-f allow_drop=true` 跳过「降幅 >20%」检查。
-- 升级 CLI：改 workflow 里的 `LONGBRIDGE_CLI_VERSION` 和 `LONGBRIDGE_CLI_SHA256`（取自 release 里的 `.sha256` 文件）。注意 0.3x 去掉了 report 里的 `counter_id` 字段，`symbol_of()` / `market_of()` 已兼容新旧两种格式。
+- CLI 固定在 **0.28.4，不要升级**：这是最后一个支持用上面三个环境变量认证的版本，0.28.5 起只能 `longbridge auth login`（OAuth），无法在 CI 里无人值守登录。（另外 0.3x 去掉了 report 里的 `counter_id` 字段，`symbol_of()` / `market_of()` 已兼容新旧两种格式。）
 - 第 1 步的时间范围仍需手动前移；第 3 步的检查已写成 `check_calendar.py`，本地也可以跑：`python3 check_calendar.py calendar_data.json`。
 
 ## 1. 确认时间范围

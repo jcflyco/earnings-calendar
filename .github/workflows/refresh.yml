@@ -18,8 +18,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  LONGBRIDGE_CLI_VERSION: "0.34.0"
-  LONGBRIDGE_CLI_SHA256: "60c1913fadda2034ea50be6d7d08176591da82593fdb349109d971882bb62a10"
+  # 0.28.4 is the LAST CLI release that authenticates from the LONGBRIDGE_APP_KEY /
+  # _APP_SECRET / _ACCESS_TOKEN env vars; 0.28.5+ only accept an OAuth login
+  # (`longbridge auth login`), which can't run unattended. Don't bump past it.
+  LONGBRIDGE_CLI_VERSION: "0.28.4"
+  LONGBRIDGE_CLI_SHA256: "8053554eac1d62d09fe0b33c9cb45ad0f99dad25eb8ac96f2d8be97a921cee38"
 
 jobs:
   refresh:
