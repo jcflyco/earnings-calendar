@@ -12,6 +12,7 @@ what the pages sort each day by and what drives the ⭐ badge.
 content_en and the *_en revenue strings are derived locally to match the existing format.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -41,7 +42,11 @@ def run(args, lang, attempts=3):
         out = subprocess.run(
             ["longbridge", *args, "--format", "json", "--lang", lang],
             capture_output=True, text=True,
-            env={"LANG": env_lang, "PATH": "/opt/homebrew/bin:/usr/bin:/bin"},
+            # Keep the caller's environment: in CI the LONGBRIDGE_APP_KEY /
+            # _APP_SECRET / _ACCESS_TOKEN credentials arrive as env vars. Append
+            # the Homebrew path so launchd-style minimal PATHs still find the CLI.
+            env={**os.environ, "LANG": env_lang,
+                 "PATH": os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/bin:/bin"},
         )
         if out.returncode == 0:
             break
@@ -106,16 +111,25 @@ def call_times(started_at, market):
     return local.strftime("%m-%d %H:%M"), local.astimezone(BEIJING_TZ).strftime("%m-%d %H:%M")
 
 
-def symbol_of(counter_id):
-    p = counter_id.split("/")
-    return f"{p[2]}.{p[1]}" if len(p) >= 3 else counter_id
+def symbol_of(info):
+    """'700.HK'-style symbol. CLI <= 0.23 only sends counter_id ('ST/HK/700');
+    CLI >= 0.3x drops counter_id and sends `symbol` directly."""
+    cid = info.get("counter_id") or ""
+    p = cid.split("/")
+    if len(p) >= 3:
+        return f"{p[2]}.{p[1]}"
+    return info.get("symbol") or cid
 
 
-def market_of(counter_id):
-    """The reliable market segment from a counter_id ('report/US/MCAH' -> 'US').
-    Preferred over the report payload's `market`, which is sometimes empty."""
-    p = counter_id.split("/")
-    return p[1] if len(p) >= 3 else ""
+def market_of(info):
+    """The reliable market: the counter_id segment ('ST/US/MCAH' -> 'US') or the
+    symbol suffix ('MCAH.US' -> 'US'). Preferred over the payload's `market`,
+    which is sometimes empty."""
+    p = (info.get("counter_id") or "").split("/")
+    if len(p) >= 3:
+        return p[1]
+    sym = symbol_of(info)
+    return sym.rsplit(".", 1)[1] if "." in sym else (info.get("market") or "")
 
 
 # --- 1. fetch zh reports, grouped by day, US before HK, deduped by event id ----
@@ -147,7 +161,7 @@ for market in MARKETS:
     print(f"  {market}: {kept} events")
 
 # --- 2. resolve English names via `static --lang en`, batched ------------------
-symbols = sorted({symbol_of(i["counter_id"])
+symbols = sorted({symbol_of(i)
                   for d in days.values() for m in d.values() for i in m})
 name_en = {}
 for x in range(0, len(symbols), 50):
@@ -178,8 +192,8 @@ def build(info):
     act_eps_v, _ = kv(info, "actual_eps")
     est_rev_v, est_rev_raw = kv(info, "estimate_revenue")
     act_rev_v, act_rev_raw = kv(info, "actual_revenue")
-    sym = symbol_of(info["counter_id"])
-    mkt = market_of(info["counter_id"])
+    sym = symbol_of(info)
+    mkt = market_of(info)
     live = info.get("live")
     started_at = live.get("started_at") if isinstance(live, dict) else None
     call_local, call_bj = call_times(started_at, mkt)

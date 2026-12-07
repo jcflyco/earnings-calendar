@@ -2,6 +2,15 @@
 
 刷新财报日历数据的操作手册。**重点是第 3 步的验收** —— 抓漏数据时脚本不会报错，页面照样正常生成，只是少了几天。
 
+## 自动更新（GitHub Actions）
+
+`.github/workflows/refresh.yml` 每天 03:18 UTC（北京 11:18）自动跑：装 Longbridge CLI（固定版本 + sha256 校验）→ `fetch_calendar.py` → `check_calendar.py` 验收 → 有变化就提交推送到 main，Pages 随之更新。验收不通过就不提交，被拒的数据作为 artifact 保留 7 天。
+
+- 认证用仓库 secrets：`LONGBRIDGE_APP_KEY`、`LONGBRIDGE_APP_SECRET`、`LONGBRIDGE_ACCESS_TOKEN`。Access Token 过期时 「Check credentials」 这一步会报错，在本机重新运行 `gh secret set LONGBRIDGE_ACCESS_TOKEN -R jcflyco/earnings-calendar` 就行。
+- 手动触发：`gh workflow run refresh.yml -R jcflyco/earnings-calendar`。前移 `START_DATE` 后事件数会正常减少，这时加 `-f allow_drop=true` 跳过「降幅 >20%」检查。
+- 升级 CLI：改 workflow 里的 `LONGBRIDGE_CLI_VERSION` 和 `LONGBRIDGE_CLI_SHA256`（取自 release 里的 `.sha256` 文件）。注意 0.3x 去掉了 report 里的 `counter_id` 字段，`symbol_of()` / `market_of()` 已兼容新旧两种格式。
+- 第 1 步的时间范围仍需手动前移；第 3 步的检查已写成 `check_calendar.py`，本地也可以跑：`python3 check_calendar.py calendar_data.json`。
+
 ## 1. 确认时间范围
 
 `fetch_calendar.py` 顶部：

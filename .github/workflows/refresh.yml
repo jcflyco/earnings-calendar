@@ -1,0 +1,91 @@
+name: Refresh earnings calendar
+
+on:
+  schedule:
+    - cron: "18 3 * * *"        # 03:18 UTC = 11:18 Beijing, daily
+  workflow_dispatch:
+    inputs:
+      allow_drop:
+        description: "Allow event counts to fall >20% (after narrowing START/END_DATE)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-calendar
+  cancel-in-progress: false
+
+env:
+  LONGBRIDGE_CLI_VERSION: "0.34.0"
+  LONGBRIDGE_CLI_SHA256: "60c1913fadda2034ea50be6d7d08176591da82593fdb349109d971882bb62a10"
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Longbridge CLI
+        run: |
+          f=longbridge-terminal-linux-amd64.tar.gz
+          curl -fsSL -o "$f" \
+            "https://github.com/longbridge/longbridge-terminal/releases/download/v${LONGBRIDGE_CLI_VERSION}/$f"
+          echo "${LONGBRIDGE_CLI_SHA256}  $f" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar xzf "$f" -C "$HOME/.local/bin" longbridge
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/longbridge" --version
+
+      - name: Check credentials
+        env:
+          LONGBRIDGE_APP_KEY: ${{ secrets.LONGBRIDGE_APP_KEY }}
+          LONGBRIDGE_APP_SECRET: ${{ secrets.LONGBRIDGE_APP_SECRET }}
+          LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
+        run: |
+          for v in LONGBRIDGE_APP_KEY LONGBRIDGE_APP_SECRET LONGBRIDGE_ACCESS_TOKEN; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
+          done
+          longbridge quote AAPL.US --format json > /dev/null \
+            || { echo "::error::Longbridge rejected the credentials — the access token may have expired"; exit 1; }
+          echo "credentials OK"
+
+      - name: Fetch data and build pages
+        env:
+          LONGBRIDGE_APP_KEY: ${{ secrets.LONGBRIDGE_APP_KEY }}
+          LONGBRIDGE_APP_SECRET: ${{ secrets.LONGBRIDGE_APP_SECRET }}
+          LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
+        run: python fetch_calendar.py
+
+      - name: Check data
+        run: |
+          git show HEAD:calendar_data.json > "$RUNNER_TEMP/prev.json"
+          python check_calendar.py calendar_data.json "$RUNNER_TEMP/prev.json" \
+            ${{ inputs.allow_drop && '--allow-drop' || '' }}
+
+      - name: Keep rejected data for inspection
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rejected-calendar-data
+          path: calendar_data.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Commit and push
+        run: |
+          if git diff --quiet -- calendar_data.json index.html list.html about.html; then
+            echo "no changes"; exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add calendar_data.json index.html list.html about.html
+          git commit -m "Refresh earnings calendar data"
+          git pull --rebase origin main
+          git push origin HEAD:main
